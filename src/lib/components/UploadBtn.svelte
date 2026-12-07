@@ -1,159 +1,53 @@
-<!-- <script lang="ts">
-	import CarbonUpload from "~icons/carbon/upload";
-
-	export let classNames = "";
-	export let files: File[];
-	export let mimeTypes: string[];
-
-	/**
-	 * Due to a bug with Svelte, we cannot use bind:files with multiple
-	 * So we use this workaround
-	 **/
-	const onFileChange = (e: Event) => {
-		if (!e.target) return;
-		const target = e.target as HTMLInputElement;
-		files = [...files, ...(target.files ?? [])];
-	};
-
-	// Add file extensions for better browser support
-	$: acceptString = (() => {
-		const extensions: string[] = [];
-		const mimeTypesWithExtensions: string[] = [];
-		
-		for (const mimeType of mimeTypes) {
-			mimeTypesWithExtensions.push(mimeType);
-			
-			// Add common file extensions for known MIME types
-			if (mimeType === "application/geojson") {
-				extensions.push(".geojson", ".json");
-			} else if (mimeType === "text/plain") {
-				extensions.push(".txt", ".text");
-			} else if (mimeType === "application/pdf") {
-				extensions.push(".pdf");
-			} else if (mimeType === "image/*") {
-				extensions.push(".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg");
-			}
-		}
-		
-		// Combine MIME types and extensions
-		return [...mimeTypesWithExtensions, ...extensions].join(",");
-	})();
-</script>
-
-<button
-	class="btn relative h-8 rounded-lg border bg-white px-3 py-1 text-sm text-gray-500 shadow-sm hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600 {classNames}"
->
-	<input
-		class="absolute w-full cursor-pointer opacity-0"
-		type="file"
-		on:change={onFileChange}
-		accept={acceptString}
-	/>
-	<CarbonUpload class="mr-2 text-xxs" /> Upload file
-</button> -->
-
 <script lang="ts">
 	import CarbonUpload from "~icons/carbon/upload";
 	import type { Model } from "$lib/types/Model";
-	import { createEventDispatcher } from "svelte";
+	import {
+		extensionsFor,
+		fileRejection,
+		fileTypeNames,
+		withMimeType,
+	} from "$lib/utils/acceptedFile";
 
 	export let classNames = "";
 	export let files: File[];
 	export let mimeTypes: string[];
 	export let currentModel: Model;
 
-	const dispatch = createEventDispatcher<{ filesUploaded: void }>();
+	let input: HTMLInputElement;
 
-	/**
-	 * Due to a bug with Svelte, we cannot use bind:files with multiple
-	 * So we use this workaround
-	 **/
-	const onFileChange = (e: Event) => {
-		if (!e.target) return;
-		const target = e.target as HTMLInputElement;
-		files = [...files, ...(target.files ?? [])];
+	const onFileChange = () => {
+		const file = input.files?.[0];
+		input.value = "";
+		if (!file) return;
 
-		// Dispatch event when files are uploaded
-		if (target.files && target.files.length > 0) {
-			dispatch("filesUploaded");
+		const rejection = fileRejection(file, mimeTypes);
+		if (rejection) {
+			alert(rejection);
+			return;
 		}
+
+		// The orchestrator reads only the first attachment, so a new file replaces the previous one.
+		files = [withMimeType(file)];
 	};
 
-	// Convert model's multimodalAcceptedMimetypes to user-friendly file type names
-	$: fileTypeNames = (() => {
-		const typeNames: string[] = [];
-		const modelMimeTypes = currentModel?.multimodalAcceptedMimetypes || [];
+	$: typeNames = fileTypeNames(currentModel?.multimodalAcceptedMimetypes || []);
 
-		for (const mimeType of modelMimeTypes) {
-			if (mimeType === "application/geojson") {
-				typeNames.push("geojson");
-			} else if (mimeType === "text/plain") {
-				typeNames.push("plain");
-			} else if (mimeType === "application/pdf") {
-				typeNames.push("pdf");
-			} else if (mimeType === "image/*") {
-				typeNames.push("image");
-			} else if (mimeType === "application/msword") {
-				typeNames.push("doc");
-			} else if (
-				mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-			) {
-				typeNames.push("docx");
-			} else if (mimeType.startsWith("image/")) {
-				typeNames.push("image");
-			} else if (mimeType.startsWith("text/")) {
-				typeNames.push("text");
-			} else if (mimeType.startsWith("application/")) {
-				// Extract the subtype for application types
-				const subtype = mimeType.split("/")[1];
-				if (subtype && subtype !== "*") {
-					typeNames.push(subtype);
-				}
-			}
-		}
+	// Extensions as well as MIME types, because browsers often report documents with an empty type.
+	$: acceptString = [...mimeTypes, ...mimeTypes.flatMap(extensionsFor)].join(",");
 
-		// Remove duplicates and return unique type names
-		return [...new Set(typeNames)];
-	})();
-
-	// Add file extensions for better browser support
-	$: acceptString = (() => {
-		const extensions: string[] = [];
-		const mimeTypesWithExtensions: string[] = [];
-
-		for (const mimeType of mimeTypes) {
-			mimeTypesWithExtensions.push(mimeType);
-
-			// Add common file extensions for known MIME types
-			if (mimeType === "application/geojson") {
-				extensions.push(".geojson", ".json");
-			} else if (mimeType === "text/plain") {
-				extensions.push(".txt", ".text");
-			} else if (mimeType === "application/pdf") {
-				extensions.push(".pdf");
-			} else if (mimeType === "image/*") {
-				extensions.push(".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg");
-			}
-		}
-
-		// Combine MIME types and extensions
-		return [...mimeTypesWithExtensions, ...extensions].join(",");
-	})();
-
-	// Create button text with file types
-	$: buttonText =
-		fileTypeNames.length > 0 ? `Upload file (${fileTypeNames.join("/")})` : "Upload file";
+	$: buttonText = typeNames.length > 0 ? `Upload file (${typeNames.join("/")})` : "Upload file";
 </script>
 
-<button
-	class="btn relative h-8 rounded-lg border bg-app-surface px-3 py-1 text-sm text-gray-500 shadow-sm hover:bg-app-surface/70 dark:border-gray-600 dark:text-gray-300 {classNames}"
+<label
+	class="btn relative h-8 cursor-pointer rounded-lg border bg-app-surface px-3 py-1 text-sm text-gray-500 shadow-sm focus-within:ring-2 focus-within:ring-gray-300 hover:bg-app-surface/70 dark:border-gray-600 dark:text-gray-300 dark:focus-within:ring-gray-500 {classNames}"
 >
 	<input
-		class="absolute w-full cursor-pointer opacity-0"
+		bind:this={input}
+		class="sr-only"
 		type="file"
 		on:change={onFileChange}
 		accept={acceptString}
 	/>
-	<CarbonUpload class="mr-2 text-xxs" />
+	<CarbonUpload class="mr-2 text-xxs" aria-hidden="true" />
 	{buttonText}
-</button>
+</label>

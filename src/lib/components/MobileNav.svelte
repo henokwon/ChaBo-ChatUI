@@ -46,7 +46,7 @@
 		<span class="truncate px-4">{title ?? ""}</span>
 	{/await}
 	<a
-		class:invisible={!$page.params.id}
+		class:invisible={!$page.params.id || ($page.data.managementSignIn && !$page.data.user)}
 		href="{base}/"
 		class="-mr-3 flex size-12 shrink-0 items-center justify-center text-lg"><IconNew /></a
 	>

@@ -46,6 +46,9 @@
 		older: "Older",
 	} as const;
 
+	// Visitors without a management session can only read shared links, so there is no chat to start.
+	$: signedOut = $page.data.managementSignIn && !$page.data.user;
+
 	const nModels: number = $page.data.models.filter((el: Model) => !el.unlisted).length;
 
 	// Longer configured app names need a smaller sidebar title so "New Chat" never gets squeezed
@@ -71,13 +74,15 @@
 		<Logo classNames="shrink-0" />
 		{appName}
 	</a>
-	<a
-		href={`${base}/`}
-		on:click={handleNewChatClick}
-		class="flex shrink-0 whitespace-nowrap rounded-lg border bg-app-surface px-2 py-0.5 text-center shadow-sm hover:shadow-none dark:border-gray-600 sm:text-smd"
-	>
-		New Chat
-	</a>
+	{#if !signedOut}
+		<a
+			href={`${base}/`}
+			on:click={handleNewChatClick}
+			class="flex shrink-0 whitespace-nowrap rounded-lg border bg-app-surface px-2 py-0.5 text-center shadow-sm hover:shadow-none dark:border-gray-600 sm:text-smd"
+		>
+			New Chat
+		</a>
+	{/if}
 </div>
 <div
 	class="scrollbar-custom flex flex-col gap-1 overflow-y-auto rounded-r-xl from-app-surface px-3 pb-3 pt-2 text-[.9rem] dark:from-app-surface/30 max-sm:bg-gradient-to-t md:bg-gradient-to-l"

@@ -1,9 +1,17 @@
 import { env } from "$env/dynamic/private";
 import { env as envPublic } from "$env/dynamic/public";
-import type { Handle, HandleServerError } from "@sveltejs/kit";
+import { redirect, type Handle, type HandleServerError } from "@sveltejs/kit";
 import { collections } from "$lib/server/database";
 import { base } from "$app/paths";
-import { findUser, refreshSessionCookie, requiresUser } from "$lib/server/auth";
+import { authCondition, findUser, refreshSessionCookie, requiresUser } from "$lib/server/auth";
+import {
+	chatUserFor,
+	getManagementSession,
+	isPublicPath,
+	isSharedConversationPath,
+	managementAuthRequired,
+	managementSessionCookieName,
+} from "$lib/server/managementAuth";
 import { ERROR_MESSAGES } from "$lib/stores/errors";
 import { sha256 } from "$lib/utils/sha256";
 import { addWeeks } from "date-fns";
@@ -199,6 +207,51 @@ export const handle: Handle = async ({ event, resolve }) => {
 		}
 	}
 
+	const isSharedView = isSharedConversationPath(event.url.pathname, event.request.method, base);
+
+	if (managementAuthRequired() && isSharedView) {
+		// Anyone with the link may read it; a signed-in visitor still gets their own account.
+		try {
+			const managementSession = await getManagementSession(
+				event.cookies.get(managementSessionCookieName())
+			);
+			if (managementSession) {
+				event.locals.user = await chatUserFor(managementSession.user);
+				event.locals.managementUser = managementSession.user;
+			}
+		} catch (err) {
+			logger.error(err, "Management sign-in service unavailable");
+		}
+	} else if (managementAuthRequired() && !isPublicPath(event.url.pathname, base)) {
+		const isNavigation =
+			event.isDataRequest ||
+			(event.request.method === "GET" &&
+				!!event.request.headers.get("accept")?.includes("text/html"));
+		const signInPath = (reason?: string) => {
+			const query = new URLSearchParams({ next: event.url.pathname + event.url.search });
+			if (reason) query.set("reason", reason);
+			return `${base}/signin?${query}`;
+		};
+
+		let managementSession;
+		try {
+			managementSession = await getManagementSession(
+				event.cookies.get(managementSessionCookieName())
+			);
+		} catch (err) {
+			logger.error(err, "Management sign-in service unavailable");
+			if (isNavigation) redirect(303, signInPath("unavailable"));
+			return errorResponse(503, "The sign-in service is unavailable. Try again shortly.");
+		}
+
+		if (!managementSession) {
+			if (isNavigation) redirect(303, signInPath());
+			return errorResponse(401, "Sign in to continue.");
+		}
+		event.locals.user = await chatUserFor(managementSession.user);
+		event.locals.managementUser = managementSession.user;
+	}
+
 	if (!sessionId || !secretSessionId) {
 		secretSessionId = crypto.randomUUID();
 		sessionId = await sha256(secretSessionId);
@@ -271,6 +324,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	if (
 		!event.url.pathname.startsWith(`${base}/login`) &&
+		!event.url.pathname.startsWith(`${base}/signin/`) &&
+		event.url.pathname !== `${base}/logout` &&
 		!event.url.pathname.startsWith(`${base}/admin`) &&
 		!event.url.pathname.startsWith(`${base}/settings`) &&
 		!["GET", "OPTIONS", "HEAD"].includes(event.request.method)
@@ -291,8 +346,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 			!event.url.pathname.startsWith(`${base}/settings`) &&
 			envPublic.PUBLIC_APP_DISCLAIMER === "1"
 		) {
+			// Settings belong to the signed-in user when there is one (management sign-in), else the session.
 			const hasAcceptedEthicsModal = await collections.settings.countDocuments({
-				sessionId: event.locals.sessionId,
+				...authCondition(event.locals),
 				ethicsModalAcceptedAt: { $exists: true },
 			});
 

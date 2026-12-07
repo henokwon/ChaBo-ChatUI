@@ -1,5 +1,6 @@
 <script lang="ts">
 	import CarbonImage from "~icons/carbon/image";
+	import { fileRejection, withMimeType } from "$lib/utils/acceptedFile";
 	// import EosIconsLoading from "~icons/eos-icons/loading";
 
 	export let files: File[];
@@ -12,41 +13,22 @@
 		event.preventDefault();
 		if (event.dataTransfer && event.dataTransfer.items) {
 			// Use DataTransferItemList interface to access the file(s)
-			if (files.length > 0) {
-				files = [];
-			}
 			if (event.dataTransfer.items[0].kind === "file") {
-				for (let i = 0; i < event.dataTransfer.items.length; i++) {
-					const file = event.dataTransfer.items[i].getAsFile();
+				const fileItems = [...event.dataTransfer.items].filter((item) => item.kind === "file");
+				// The orchestrator reads only the first attachment, so only one file is accepted.
+				if (fileItems.length > 1) {
+					setErrorMsg("Drop one file at a time.");
+					return;
+				}
+				const file = fileItems[0]?.getAsFile();
 
-					if (file) {
-						// check if the file matches the mimeTypes
-						// else abort
-						if (
-							!mimeTypes.some((mimeType: string) => {
-								const [type, subtype] = mimeType.split("/");
-								const [fileType, fileSubtype] = file.type.split("/");
-								return (
-									(type === "*" || type === fileType) &&
-									(subtype === "*" || subtype === fileSubtype)
-								);
-							})
-						) {
-							setErrorMsg(`Some file type not supported. Only allowed: ${mimeTypes.join(", ")}`);
-							files = [];
-							return;
-						}
-
-						// if file is bigger than 10MB abort
-						if (file.size > 10 * 1024 * 1024) {
-							setErrorMsg("Some file is too big. (10MB max)");
-							files = [];
-							return;
-						}
-
-						// add the file to the files array
-						files = [...files, file];
+				if (file) {
+					const rejection = fileRejection(file, mimeTypes);
+					if (rejection) {
+						setErrorMsg(rejection);
+						return;
 					}
+					files = [withMimeType(file)];
 				}
 				onDrag = false;
 			}

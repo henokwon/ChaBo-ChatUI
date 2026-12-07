@@ -10,6 +10,7 @@
 	import AudioPlayer from "../players/AudioPlayer.svelte";
 	import EosIconsLoading from "~icons/eos-icons/loading";
 	import { base } from "$app/paths";
+	import { fileTypeName } from "$lib/utils/acceptedFile";
 
 	export let file: MessageFile;
 	export let canClose = true;
@@ -158,7 +159,7 @@
 					{#if file.mime === "application/vnd.chatui.clipboard"}
 						<dt class="text-xs text-gray-400">Clipboard source</dt>
 					{:else}
-						<dt class="text-xs text-gray-400">{file.mime}</dt>
+						<dt class="text-xs uppercase text-gray-400">{fileTypeName(file.mime)}</dt>
 					{/if}
 				</dl>
 			</div>
@@ -202,7 +203,7 @@
 					<dd class="text-sm">
 						{truncateMiddle(file.name, 28)}
 					</dd>
-					<dt class="text-xs text-gray-400">{file.mime}</dt>
+					<dt class="text-xs uppercase text-gray-400">{fileTypeName(file.mime)}</dt>
 				</dl>
 			</div>
 		{/if}

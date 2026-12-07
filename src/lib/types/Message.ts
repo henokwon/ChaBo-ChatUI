@@ -16,6 +16,8 @@ export type Message = Partial<Timestamps> & {
 	 * or the hash of the file stored on the server
 	 **/
 	files?: MessageFile[];
+	/** Names of files that were sent with the message and then deleted from storage. */
+	attachments?: MessageAttachment[];
 	interrupted?: boolean;
 
 	// needed for conversation trees
@@ -34,3 +36,5 @@ export type MessageFile = {
 	value: string;
 	mime: string;
 };
+
+export type MessageAttachment = Pick<MessageFile, "name" | "mime">;

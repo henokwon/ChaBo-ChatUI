@@ -36,6 +36,8 @@
 	import { useSettingsStore } from "$lib/stores/settings";
 	import type { ToolFront } from "$lib/types/Tool";
 	import ModelSwitch from "./ModelSwitch.svelte";
+	import VoiceInputBtn from "./VoiceInputBtn.svelte";
+	import { fileRejection, isAcceptedFile, withMimeType } from "$lib/utils/acceptedFile";
 
 	import { fly } from "svelte/transition";
 	import { cubicInOut } from "svelte/easing";
@@ -55,6 +57,7 @@
 
 	let loginModalOpen = false;
 	let message: string;
+	let voiceError = "";
 	let timeout: ReturnType<typeof setTimeout>;
 	let isSharedRecently = false;
 	$: pastedLongContent = false;
@@ -70,7 +73,9 @@
 
 	const handleSubmit = () => {
 		if (loading) return;
-		dispatch("message", message);
+		const prompt = message?.trim() || (files.length ? `Please analyze ${files[0].name}.` : "");
+		if (!prompt) return;
+		dispatch("message", prompt);
 		message = "";
 	};
 
@@ -113,16 +118,15 @@
 		if (pastedFiles.length !== 0) {
 			e.preventDefault();
 
-			// filter based on activeMimeTypes, including wildcards
-			const filteredFiles = pastedFiles.filter((file) => {
-				return activeMimeTypes.some((mimeType: string) => {
-					const [type, subtype] = mimeType.split("/");
-					const [fileType, fileSubtype] = file.type.split("/");
-					return type === fileType && (subtype === "*" || fileSubtype === subtype);
-				});
-			});
-
-			files = [...files, ...filteredFiles];
+			// The orchestrator reads only the first attachment, so a pasted file replaces the current one.
+			if (!activeMimeTypes.length) return;
+			const pasted = pastedFiles.find((file) => isAcceptedFile(file, activeMimeTypes));
+			const rejection = fileRejection(pasted ?? pastedFiles[0], activeMimeTypes);
+			if (rejection) {
+				alert(rejection);
+				return;
+			}
+			if (pasted) files = [withMimeType(pasted)];
 		}
 	};
 
@@ -236,6 +240,8 @@
 	];
 
 	$: isFileUploadEnabled = activeMimeTypes.length > 0;
+	// Replying copies the shared conversation into the visitor's account, which needs a sign-in.
+	$: signInToContinue = shared && $page.data.managementSignIn && !$page.data.user;
 </script>
 
 <svelte:window
@@ -294,7 +300,7 @@
 						{messages}
 						id={messages[0].id}
 						isAuthor={!shared}
-						readOnly={isReadOnly}
+						readOnly={isReadOnly || signInToContinue}
 						model={currentModel}
 						on:retry
 						on:vote
@@ -380,117 +386,130 @@
 		{/if}
 
 		<div class="w-full">
-			<div class="flex w-full pb-3">
-				{#if !assistant}
-					{#if currentModel.tools}
-						<ToolsMenu {loading} />
-					{:else if $page.data.settings?.searchEnabled}
-						<WebSearchToggle />
+			{#if signInToContinue}
+				<a
+					href="{base}/signin?{new URLSearchParams({ next: $page.url.pathname })}"
+					class="flex w-full items-center justify-center rounded-xl border bg-app-surface px-4 py-3 text-sm text-gray-600 hover:bg-app-surface/70 dark:border-gray-600 dark:text-gray-300"
+				>
+					Sign in to continue this conversation
+				</a>
+			{:else}
+				<div class="flex w-full pb-3">
+					{#if !assistant}
+						{#if currentModel.tools}
+							<ToolsMenu {loading} />
+						{:else if $page.data.settings?.searchEnabled}
+							<WebSearchToggle />
+						{/if}
 					{/if}
-				{/if}
-				{#if loading}
-					<StopGeneratingBtn classNames="ml-auto" on:click={() => dispatch("stop")} />
-				{:else if lastIsError}
-					<RetryBtn
-						classNames="ml-auto"
-						on:click={() => {
-							if (lastMessage && lastMessage.ancestors) {
-								dispatch("retry", {
-									id: lastMessage.id,
-								});
-							}
-						}}
-					/>
-				{:else}
-					<div class="ml-auto gap-2">
-						{#if isFileUploadEnabled}
-							<!-- <UploadBtn bind:files mimeTypes={activeMimeTypes} classNames="ml-auto" /> -->
-							<UploadBtn
-								bind:files
-								mimeTypes={activeMimeTypes}
-								{currentModel}
-								classNames="ml-auto"
-								on:filesUploaded={() => {
-									// Auto-submit when files are uploaded
-									if (!loading) {
-										// Use a default message if user hasn't typed anything
-										dispatch("message", message || "Please analyze this file.");
-										message = "";
-									}
-								}}
-							/>
-						{/if}
-						{#if messages && lastMessage && lastMessage.interrupted && !isReadOnly}
-							<ContinueBtn
-								on:click={() => {
-									if (lastMessage && lastMessage.ancestors) {
-										dispatch("continue", {
-											id: lastMessage?.id,
-										});
-									}
-								}}
-							/>
-						{/if}
-					</div>
-				{/if}
-			</div>
-			<form
-				tabindex="-1"
-				aria-label={isFileUploadEnabled ? "file dropzone" : undefined}
-				on:submit|preventDefault={handleSubmit}
-				class="relative flex w-full max-w-4xl flex-1 items-center rounded-xl border bg-app-surface focus-within:border-gray-300 dark:border-gray-600 dark:focus-within:border-gray-500
+					{#if loading}
+						<StopGeneratingBtn classNames="ml-auto" on:click={() => dispatch("stop")} />
+					{:else if lastIsError}
+						<RetryBtn
+							classNames="ml-auto"
+							on:click={() => {
+								if (lastMessage && lastMessage.ancestors) {
+									dispatch("retry", {
+										id: lastMessage.id,
+									});
+								}
+							}}
+						/>
+					{:else}
+						<div class="ml-auto gap-2">
+							{#if isFileUploadEnabled}
+								<UploadBtn
+									bind:files
+									mimeTypes={activeMimeTypes}
+									{currentModel}
+									classNames="ml-auto"
+								/>
+							{/if}
+							{#if messages && lastMessage && lastMessage.interrupted && !isReadOnly}
+								<ContinueBtn
+									on:click={() => {
+										if (lastMessage && lastMessage.ancestors) {
+											dispatch("continue", {
+												id: lastMessage?.id,
+											});
+										}
+									}}
+								/>
+							{/if}
+						</div>
+					{/if}
+				</div>
+				<form
+					tabindex="-1"
+					aria-label={isFileUploadEnabled ? "file dropzone" : undefined}
+					on:submit|preventDefault={handleSubmit}
+					class="relative flex w-full max-w-4xl flex-1 items-center rounded-xl border bg-app-surface focus-within:border-gray-300 dark:border-gray-600 dark:focus-within:border-gray-500
             {isReadOnly ? 'opacity-30' : ''}"
-			>
-				{#if onDrag && isFileUploadEnabled}
-					<FileDropzone bind:files bind:onDrag mimeTypes={activeMimeTypes} />
-				{:else}
-					<div
-						class="flex w-full flex-1 rounded-xl border-none bg-transparent"
-						class:paste-glow={pastedLongContent}
-					>
-						{#if lastIsError}
-							<ChatInput value="Sorry, something went wrong. Please try again." disabled={true} />
-						{:else}
-							<ChatInput
-								placeholder={isReadOnly ? "This conversation is read-only." : "Ask anything"}
-								bind:value={message}
-								on:submit={handleSubmit}
-								on:beforeinput={(ev) => {
-									if ($page.data.loginRequired) {
-										ev.preventDefault();
-										loginModalOpen = true;
-									}
-								}}
-								on:paste={onPaste}
-								maxRows={6}
-								disabled={isReadOnly || lastIsError}
-							/>
-						{/if}
+				>
+					{#if onDrag && isFileUploadEnabled}
+						<FileDropzone bind:files bind:onDrag mimeTypes={activeMimeTypes} />
+					{:else}
+						<div
+							class="flex w-full flex-1 rounded-xl border-none bg-transparent"
+							class:paste-glow={pastedLongContent}
+						>
+							{#if lastIsError}
+								<ChatInput value="Sorry, something went wrong. Please try again." disabled={true} />
+							{:else}
+								<ChatInput
+									placeholder={isReadOnly ? "This conversation is read-only." : "Ask anything"}
+									bind:value={message}
+									allowEmpty={files.length > 0}
+									on:submit={handleSubmit}
+									on:beforeinput={(ev) => {
+										if ($page.data.loginRequired) {
+											ev.preventDefault();
+											loginModalOpen = true;
+										}
+									}}
+									on:paste={onPaste}
+									maxRows={6}
+									disabled={isReadOnly || lastIsError}
+								/>
+							{/if}
 
-						{#if loading}
-							<button
-								class="btn mx-1 my-1 inline-block h-[2.4rem] self-end rounded-lg bg-transparent p-1 px-[0.7rem] text-gray-400 enabled:hover:text-gray-700 disabled:opacity-60 enabled:dark:hover:text-gray-100 dark:disabled:opacity-40 md:hidden"
-								on:click={() => dispatch("stop")}
-							>
-								<CarbonStopFilledAlt />
-							</button>
-							<div
-								class="mx-1 my-1 hidden h-[2.4rem] items-center p-1 px-[0.7rem] text-gray-400 enabled:hover:text-gray-700 disabled:opacity-60 enabled:dark:hover:text-gray-100 dark:disabled:opacity-40 md:flex"
-							>
-								<EosIconsLoading />
-							</div>
-						{:else}
-							<button
-								class="btn mx-1 my-1 h-[2.4rem] self-end rounded-lg bg-transparent p-1 px-[0.7rem] text-gray-400 enabled:hover:text-gray-700 disabled:opacity-60 enabled:dark:hover:text-gray-100 dark:disabled:opacity-40"
-								disabled={!message || isReadOnly}
-								type="submit"
-							>
-								<CarbonSendAltFilled />
-							</button>
-						{/if}
-					</div>
-				{/if}
-			</form>
+							{#if loading}
+								<button
+									class="btn mx-1 my-1 inline-block h-[2.4rem] self-end rounded-lg bg-transparent p-1 px-[0.7rem] text-gray-400 enabled:hover:text-gray-700 disabled:opacity-60 enabled:dark:hover:text-gray-100 dark:disabled:opacity-40 md:hidden"
+									on:click={() => dispatch("stop")}
+								>
+									<CarbonStopFilledAlt />
+								</button>
+								<div
+									class="mx-1 my-1 hidden h-[2.4rem] items-center p-1 px-[0.7rem] text-gray-400 enabled:hover:text-gray-700 disabled:opacity-60 enabled:dark:hover:text-gray-100 dark:disabled:opacity-40 md:flex"
+								>
+									<EosIconsLoading />
+								</div>
+							{:else}
+								{#if $page.data.voiceInput}
+									<VoiceInputBtn
+										languages={$page.data.voiceInput}
+										disabled={isReadOnly || lastIsError}
+										on:transcript={(ev) => dispatch("message", ev.detail)}
+										on:error={(ev) => (voiceError = ev.detail)}
+									/>
+								{/if}
+								<button
+									class="btn mx-1 my-1 h-[2.4rem] self-end rounded-lg bg-transparent p-1 px-[0.7rem] text-gray-400 enabled:hover:text-gray-700 disabled:opacity-60 enabled:dark:hover:text-gray-100 dark:disabled:opacity-40"
+									disabled={(!message?.trim() && !files.length) || isReadOnly}
+									type="submit"
+									aria-label="Send message"
+								>
+									<CarbonSendAltFilled />
+								</button>
+							{/if}
+						</div>
+					{/if}
+				</form>
+			{/if}
+			{#if voiceError}
+				<p class="mt-2 px-1 text-sm text-red-600 dark:text-red-400" role="alert">{voiceError}</p>
+			{/if}
 			<div
 				class="mt-2 flex justify-between self-stretch px-1 text-xs text-gray-400/90 max-md:mb-2 max-sm:gap-2"
 			>
@@ -529,7 +548,7 @@
 					<span class="max-sm:hidden">·</span><br class="sm:hidden" /> Generated content may be inaccurate
 					or false.
 				</p>
-				{#if messages.length}
+				{#if messages.length && !shared}
 					<button
 						class="flex flex-none items-center hover:text-gray-400 max-sm:rounded-lg max-sm:bg-gray-50 max-sm:px-2.5 dark:max-sm:bg-gray-800"
 						type="button"

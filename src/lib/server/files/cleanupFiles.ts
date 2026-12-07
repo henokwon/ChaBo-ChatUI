@@ -34,7 +34,11 @@ export async function cleanupFilesAfterSending(conv: Conversation): Promise<void
 			}
 		}
 
-		// Remove file references from the message
+		// Remove file references from the message, keeping only the names for the history
+		message.attachments = [
+			...(message.attachments ?? []),
+			...message.files.map(({ name, mime }) => ({ name, mime })),
+		];
 		message.files = [];
 	}
 

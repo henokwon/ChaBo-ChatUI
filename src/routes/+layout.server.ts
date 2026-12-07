@@ -12,6 +12,8 @@ import { toolFromConfigs } from "$lib/server/tools";
 import { MetricsServer } from "$lib/server/metrics";
 import type { ToolFront, ToolInputFile } from "$lib/types/Tool";
 import { ReviewStatus } from "$lib/types/Review";
+import { MAX_SECONDS, canUseVoiceInput, voiceInputConfig } from "$lib/server/managementVoice";
+import { managementAuthRequired } from "$lib/server/managementAuth";
 
 export const load: LayoutServerLoad = async ({ locals, depends }) => {
 	depends(UrlDependency.ConversationList);
@@ -42,6 +44,12 @@ export const load: LayoutServerLoad = async ({ locals, depends }) => {
 	}
 
 	const enableAssistants = env.ENABLE_ASSISTANTS === "true";
+
+	const voiceConfig = voiceInputConfig();
+	const voiceInput =
+		voiceConfig && canUseVoiceInput(locals.managementUser, voiceConfig)
+			? voiceConfig.languages.map((code) => ({ code, maxSeconds: MAX_SECONDS[code] }))
+			: null;
 
 	const assistantActive = !models.map(({ id }) => id).includes(settings?.activeModel ?? "");
 
@@ -285,5 +293,7 @@ export const load: LayoutServerLoad = async ({ locals, depends }) => {
 		loginRequired,
 		loginEnabled: requiresUser,
 		guestMode: requiresUser && messagesBeforeLogin > 0,
+		managementSignIn: managementAuthRequired(),
+		voiceInput,
 	};
 };

@@ -158,6 +158,8 @@
 		}
 	});
 
+	$: isSignInPage = $page.route.id === "/signin";
+
 	$: mobileNavTitle = ["/models", "/assistants", "/privacy"].includes($page.route.id ?? "")
 		? ""
 		: data.conversations.then((convs) => convs.find((conv) => conv.id === $page.params.id)?.title);
@@ -225,17 +227,20 @@
 {#if $page.route.id === "/managed"}
 	<slot />
 {:else}
-	{#if !$settings.ethicsModalAccepted && $page.url.pathname !== `${base}/privacy` && envPublic.PUBLIC_APP_DISCLAIMER === "1"}
+	<!-- Without an account the acceptance can't be saved, so the modal would return on every visit. -->
+	{#if !isSignInPage && !$settings.ethicsModalAccepted && $page.url.pathname !== `${base}/privacy` && envPublic.PUBLIC_APP_DISCLAIMER === "1" && !($page.data.managementSignIn && !$page.data.user)}
 		<DisclaimerModal on:close={() => ($settings.ethicsModalAccepted = true)} />
 	{/if}
 
-	<ExpandNavigation
-		isCollapsed={isNavCollapsed}
-		on:click={() => (isNavCollapsed = !isNavCollapsed)}
-		classNames="absolute inset-y-0 z-10 my-auto {!isNavCollapsed
-			? 'left-[280px]'
-			: 'left-0'} *:transition-transform"
-	/>
+	{#if !isSignInPage}
+		<ExpandNavigation
+			isCollapsed={isNavCollapsed}
+			on:click={() => (isNavCollapsed = !isNavCollapsed)}
+			classNames="absolute inset-y-0 z-10 my-auto {!isNavCollapsed
+				? 'left-[280px]'
+				: 'left-0'} *:transition-transform"
+		/>
+	{/if}
 
 	<!-- The banner sits outside the app grid so that showing it does not consume one of its rows. -->
 	<div class="flex h-full w-screen flex-col">
@@ -243,36 +248,40 @@
 			<CookiesBlockedBanner />
 		{/if}
 		<div
-			class="grid min-h-0 w-full flex-1 grid-cols-1 grid-rows-[auto,1fr] overflow-hidden text-smd {!isNavCollapsed
-				? 'md:grid-cols-[280px,1fr]'
-				: 'md:grid-cols-[0px,1fr]'} transition-[300ms] [transition-property:grid-template-columns] dark:text-gray-300 md:grid-rows-[1fr]"
+			class={isSignInPage
+				? "grid min-h-0 w-full flex-1 grid-cols-1 overflow-y-auto text-smd dark:text-gray-300"
+				: `grid min-h-0 w-full flex-1 grid-cols-1 grid-rows-[auto,1fr] overflow-hidden text-smd ${
+						!isNavCollapsed ? "md:grid-cols-[280px,1fr]" : "md:grid-cols-[0px,1fr]"
+				  } transition-[300ms] [transition-property:grid-template-columns] dark:text-gray-300 md:grid-rows-[1fr]`}
 		>
-			<MobileNav
-				isOpen={isNavOpen}
-				on:toggle={(ev) => (isNavOpen = ev.detail)}
-				title={mobileNavTitle}
-			>
-				<NavMenu
-					conversations={data.conversations}
-					user={data.user}
-					canLogin={data.user === undefined && data.loginEnabled}
-					on:shareConversation={(ev) => shareConversation(ev.detail.id, ev.detail.title)}
-					on:deleteConversation={(ev) => deleteConversation(ev.detail)}
-					on:editConversationTitle={(ev) => editConversationTitle(ev.detail.id, ev.detail.title)}
-				/>
-			</MobileNav>
-			<nav
-				class=" grid max-h-screen grid-cols-1 grid-rows-[auto,1fr,auto] overflow-hidden *:w-[280px] max-md:hidden"
-			>
-				<NavMenu
-					conversations={data.conversations}
-					user={data.user}
-					canLogin={data.user === undefined && data.loginEnabled}
-					on:shareConversation={(ev) => shareConversation(ev.detail.id, ev.detail.title)}
-					on:deleteConversation={(ev) => deleteConversation(ev.detail)}
-					on:editConversationTitle={(ev) => editConversationTitle(ev.detail.id, ev.detail.title)}
-				/>
-			</nav>
+			{#if !isSignInPage}
+				<MobileNav
+					isOpen={isNavOpen}
+					on:toggle={(ev) => (isNavOpen = ev.detail)}
+					title={mobileNavTitle}
+				>
+					<NavMenu
+						conversations={data.conversations}
+						user={data.user}
+						canLogin={data.user === undefined && data.loginEnabled}
+						on:shareConversation={(ev) => shareConversation(ev.detail.id, ev.detail.title)}
+						on:deleteConversation={(ev) => deleteConversation(ev.detail)}
+						on:editConversationTitle={(ev) => editConversationTitle(ev.detail.id, ev.detail.title)}
+					/>
+				</MobileNav>
+				<nav
+					class=" grid max-h-screen grid-cols-1 grid-rows-[auto,1fr,auto] overflow-hidden *:w-[280px] max-md:hidden"
+				>
+					<NavMenu
+						conversations={data.conversations}
+						user={data.user}
+						canLogin={data.user === undefined && data.loginEnabled}
+						on:shareConversation={(ev) => shareConversation(ev.detail.id, ev.detail.title)}
+						on:deleteConversation={(ev) => deleteConversation(ev.detail)}
+						on:editConversationTitle={(ev) => editConversationTitle(ev.detail.id, ev.detail.title)}
+					/>
+				</nav>
+			{/if}
 			{#if currentError}
 				<Toast message={currentError} />
 			{/if}
